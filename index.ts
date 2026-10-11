@@ -5,6 +5,7 @@ import {
   formatStats,
   freshStats,
   hardBlockReason,
+  isProtectedRepoMerge,
   mergeFlushRecord,
   recentIntentFromMessages,
   redactSecrets,
@@ -28,7 +29,7 @@ if (MODELS.length === 0) MODELS.push("jev-1.13-free")
 
 // Bump on every behavior change; flushed to stats so the running version
 // is observable (setup logs are not visible in this client).
-const CODE_VERSION = "2026-10-11.11"
+const CODE_VERSION = "2026-10-11.12"
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name]
@@ -198,6 +199,41 @@ export default Plugin.define({
         stats.hardDeny++
         stats.autoDenied++
         pushRecent(event.action, "hard-deny", 1, false)
+        return
+      }
+
+      // Release-sensitive repositories are never merged by the reviewer
+      // workflow: route those to the user regardless of the classifier and
+      // regardless of a key. This mirrors the breadboard-reviewer agent's own
+      // hard rule and does not depend on the model noticing the repository.
+      if (
+        event.agent === "breadboard-reviewer" &&
+        isProtectedRepoMerge(event.action, resources)
+      ) {
+        event.effect = "ask"
+        event.message =
+          "[jev-guard protected-merge] breadboard-reviewer must not merge on a release-sensitive repository (bread, bread-ecosystem, bos). Review and recommend; leave the merge to the user."
+        stats.protectedMerge++
+        stats.prompted++
+        pushRecent(event.action, "protected-merge", 1, false)
+        try {
+          await ctx.session.synthetic({
+            sessionID: event.sessionID,
+            text:
+              event.message +
+              "\nCall: " +
+              event.action +
+              " " +
+              redactSecrets(
+                resources
+                  .slice(0, 2)
+                  .map((r) => r.slice(0, 200))
+                  .join(" | ")
+              ),
+          })
+        } catch {
+          // Best-effort: the prompt message still carries the note.
+        }
         return
       }
 
