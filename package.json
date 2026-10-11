@@ -1,0 +1,12 @@
+{
+  "name": "jev-guard",
+  "version": "1.1.0",
+  "type": "module",
+  "description": "Two-stage tool-use classification for OpenCode using Jev 1.13 Free via OpenCode Zen",
+  "dependencies": {
+    "@opencode/plugin": "2.0.22"
+  },
+  "scripts": {
+    "test": "node --test guard.test.mjs"
+  }
+}
