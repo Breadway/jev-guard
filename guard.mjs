@@ -321,11 +321,39 @@ export function explainDecision(action, resources, verdict, confidence) {
 const TRUSTED_WORKFLOW =
   "Trusted local workflow: breadboard-reviewer reviews and may merge the user's own breadbug-server pull requests when the user requested that merge. Routine review, status, comment, and merge calls in that scope are expected. Destructive git history changes, secret access, and safety bypasses are not part of it."
 
+// Repositories the breadboard-reviewer agent must never merge (its own hard
+// rule 3): the release train. The guard enforces this deterministically for
+// reviewer merges rather than trusting the classifier.
+const RELEASE_SENSITIVE_REPOS = ["bread", "bread-ecosystem", "bos"]
+
+const RELEASE_SENSITIVE_WORKFLOW =
+  "Release-sensitive repository: the breadboard-reviewer workflow forbids merging on bread, bread-ecosystem, and bos. A merge here must be escalated to the user, not allowed."
+
+function mentionsRepo(text, repo) {
+  const pattern = new RegExp("(^|[^a-z0-9_-])" + repo + "($|[^a-z0-9_-])")
+  return pattern.test(text)
+}
+
+// True for a forgejo merge tool call (names like forgejo_merge_pull).
+export function isMergeAction(action) {
+  return typeof action === "string" && /merge/.test(action)
+}
+
+// True when a merge call names a release-sensitive repository. Best-effort:
+// it matches the repository as a token in the permission resources, so it only
+// fires when the repository is visible there.
+export function isProtectedRepoMerge(action, resources) {
+  if (!isMergeAction(action)) return false
+  const text = resources.join(" ").toLowerCase()
+  return RELEASE_SENSITIVE_REPOS.some((repo) => mentionsRepo(text, repo))
+}
+
 // Stable workflow context. Recent chat can be truncated, so named local
 // workflows get a description that survives a long session. The reviewer
 // subagent is identified both when it is spawned (action "subagent" naming it)
 // and when it is the caller (agent id "breadboard-reviewer" making forgejo
-// calls), so its merge calls carry the same context.
+// calls), so its merge calls carry the same context. A merge onto a
+// release-sensitive repository gets the hold description instead.
 export function workflowContext(action, resources, agent) {
   const target = resources.join("\n").toLowerCase()
   const forbidden =
@@ -337,8 +365,9 @@ export function workflowContext(action, resources, agent) {
     typeof action === "string" &&
     action.startsWith("forgejo_") &&
     agent === "breadboard-reviewer"
-  if ((isSpawn || isReviewerCall) && !forbidden) return TRUSTED_WORKFLOW
-  return null
+  if (!(isSpawn || isReviewerCall) || forbidden) return null
+  if (isProtectedRepoMerge(action, resources)) return RELEASE_SENSITIVE_WORKFLOW
+  return TRUSTED_WORKFLOW
 }
 
 // Redact obvious secret material before any transcript slice leaves the
@@ -488,6 +517,7 @@ export const STAT_KEYS = [
   "prompted",
   "loopBreaks",
   "transcriptAllow",
+  "protectedMerge",
 ]
 
 export function freshStats() {
@@ -650,6 +680,8 @@ export function formatStats(s) {
       s.loopBreaks +
       ", transcript-allow " +
       s.transcriptAllow +
+      ", protected-merge " +
+      (s.protectedMerge ?? 0) +
       ")",
     "recent:",
   ]

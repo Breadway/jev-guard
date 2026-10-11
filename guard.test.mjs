@@ -5,6 +5,8 @@ import {
   formatStats,
   freshStats,
   hardBlockReason,
+  isMergeAction,
+  isProtectedRepoMerge,
   mergeFlushRecord,
   recentIntentFromMessages,
   redactSecrets,
@@ -192,6 +194,33 @@ test("workflow context covers the reviewer spawn and its merges", () => {
   assert.equal(
     workflowContext("forgejo_merge_pull", ["force-push branch"], "breadboard-reviewer"),
     null
+  )
+})
+
+test("release-sensitive repositories are detected for reviewer merges", () => {
+  assert.equal(isMergeAction("forgejo_merge_pull"), true)
+  assert.equal(isMergeAction("forgejo_list_pulls"), false)
+  assert.equal(isProtectedRepoMerge("forgejo_merge_pull", ["Breadway/bread", "12"]), true)
+  assert.equal(
+    isProtectedRepoMerge("forgejo_merge_pull", ["Breadway/bread-ecosystem", "9"]),
+    true
+  )
+  assert.equal(isProtectedRepoMerge("forgejo_merge_pull", ["Breadway/bos", "3"]), true)
+  assert.equal(
+    isProtectedRepoMerge("forgejo_merge_pull", ["Breadway/breadbug-server", "12"]),
+    false
+  )
+  // A name that merely contains "bread" is not the release repo.
+  assert.equal(
+    isProtectedRepoMerge("forgejo_merge_pull", ["Breadway/breadboard", "12"]),
+    false
+  )
+  // Reads on a release repo are not merges.
+  assert.equal(isProtectedRepoMerge("forgejo_list_pulls", ["Breadway/bread"]), false)
+  // The reviewer's own merge context is a hold, not the trusted workflow.
+  assert.match(
+    workflowContext("forgejo_merge_pull", ["Breadway/bread", "12"], "breadboard-reviewer"),
+    /Release-sensitive/
   )
 })
 

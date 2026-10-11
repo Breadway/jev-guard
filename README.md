@@ -101,7 +101,10 @@ loads but does nothing except the hard denies: static `permissions` in
   the Jev verdict call itself uses the network.
 - Transcript slices sent to Zen as `intent`, and the command shown in a
   guard note, are passed through a conservative secret redactor (private
-  key blocks, GitHub/Slack/OpenAI-style tokens, `Bearer` values).
+  key blocks, GitHub/Slack/OpenAI-style tokens, `Bearer` values). This is
+  **defence in depth, not a guarantee**: a secret in a shape the redactor
+  does not recognise passes through, so anything a classified call touches
+  should be assumed to reach Zen (`e2e.test.mjs` pins this limitation).
 - Network errors, timeouts (`JEV_TIMEOUT_MS`, default 12s), and
   unparseable answers fail open. Each model attempt gets its own timeout
   budget, so a slow free call does not starve the paid retry.
@@ -161,18 +164,56 @@ The `breadboard-reviewer` subagent carries the trusted-workflow context
 both when it is spawned and when it makes `forgejo_` calls itself, so its
 merge calls are weighed in scope.
 
+### Reviewer merges on release-sensitive repositories
+
+The reviewer's own hard rule is that it never merges `bread`,
+`bread-ecosystem`, or `bos`. The guard enforces this deterministically:
+a `breadboard-reviewer` merge call whose resources name one of those
+repositories is routed to the user (`[jev-guard protected-merge]`) without
+asking the classifier at all, regardless of the key. Detection is
+best-effort: it matches the repository as a token in the permission
+resources, so it only fires when the repository name is visible there.
+Merges on ordinary repositories are classified with the trusted-workflow
+context as usual, and reviewer reads stay on the fast path.
+
 ## Tests
 
-`guard.mjs` holds the pure logic (command analysis, transcript matching,
-note text, statistics) and `guard.test.mjs` covers the hard-deny bypasses
-and false-positive classes, the authorization matcher, and the additive
-stats merge. Run with `node --test guard.test.mjs` (or `npm test`).
+- `guard.mjs` holds the pure logic (command analysis, transcript matching,
+  note text, statistics); `guard.test.mjs` covers the hard-deny bypasses
+  and false-positive classes, the authorization matcher, the protected-repo
+  rules, and the additive stats merge.
+- `e2e.test.mjs` loads `index.ts` under Node type stripping and drives the
+  real `evaluate` hook with mocked OpenCode APIs and a mocked Jev. It pins
+  the security properties: an ordinary conversational "yes" cannot
+  authorise a sensitive or unrelated call, a "yes" under a guard note for a
+  different call does not authorise, a "yes" under a note for the exact
+  call does, and reviewer merges obey the release-sensitive repository
+  rules. It also pins that redaction is best-effort by asserting a value in
+  no recognised shape is passed through.
+
+Run everything with `npm test` (or `node --test guard.test.mjs e2e.test.mjs`).
+
+## Versioning and restore
+
+This directory is a git repository, independent of OpenCode, so a
+known-good plugin can be restored without touching the OpenCode install:
+
+```sh
+cd ~/.config/opencode/plugins/jev-guard
+git tag -l                 # released versions
+git checkout v1.1.0 -- .   # restore a tagged tree into place
+```
+
+Tag a release when the plugin is known good. `node_modules/` is ignored;
+`package-lock.json` is committed so the pinned `@opencode/plugin` version is
+reproducible.
 
 ## Files
 
 - `index.ts`: the plugin. Hook: `ctx.permission.hook("evaluate", ...)`.
 - `guard.mjs`: pure helpers used by the plugin and the tests.
-- `guard.test.mjs`: `node --test` suite.
+- `guard.test.mjs`: unit suite for the pure helpers.
+- `e2e.test.mjs`: end-to-end suite against the real hook.
 - `package.json`: pins `@opencode/plugin` to the installed CLI version.
 
 Environment overrides: `JEV_MODELS`, `JEV_MODEL`,
