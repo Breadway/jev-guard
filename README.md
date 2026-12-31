@@ -220,3 +220,9 @@ Environment overrides: `JEV_MODELS`, `JEV_MODEL`,
 `OPENCODE_ZEN_SYSTEMONE_URL`, `JEV_FAST_PREFIX`,
 `JEV_MAX_SILENT_DENIES`, `JEV_TIMEOUT_MS`, `JEV_DEBUG_AUTH=1` (records
 the last authorization decision under the `debug-auth` storage key).
+
+## License
+
+The project is licensed under the MIT License; see [LICENSE](LICENSE).
+
+Third-party components and their licences are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

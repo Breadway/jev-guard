@@ -8,5 +8,6 @@
   },
   "scripts": {
     "test": "node --test guard.test.mjs e2e.test.mjs"
-  }
+  },
+  "license": "MIT"
 }
